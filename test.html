@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DOM Teleport 测试</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    h1 {
+      margin-bottom: 20px;
+      color: #333;
+    }
+
+    .test-section {
+      margin-bottom: 40px;
+    }
+
+    .test-section h2 {
+      color: #666;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #eee;
+    }
+
+    .test-case {
+      margin-bottom: 20px;
+      padding: 15px;
+      background: #f9f9f9;
+      border-radius: 4px;
+      border-left: 4px solid #ddd;
+    }
+
+    .test-case.success {
+      border-left-color: #52c41a;
+      background: #f6ffed;
+    }
+
+    .test-case.error {
+      border-left-color: #ff4d4f;
+      background: #fff2f0;
+    }
+
+    .test-case h3 {
+      font-size: 16px;
+      margin-bottom: 10px;
+      color: #333;
+    }
+
+    .test-result {
+      font-size: 14px;
+      color: #666;
+    }
+
+    .demo-area {
+      display: flex;
+      gap: 20px;
+      margin-top: 15px;
+    }
+
+    .demo-box {
+      flex: 1;
+      padding: 20px;
+      border: 2px dashed #ccc;
+      border-radius: 4px;
+      min-height: 150px;
+      position: relative;
+    }
+
+    .demo-box h4 {
+      margin-bottom: 10px;
+      color: #999;
+      font-size: 14px;
+    }
+
+    .demo-element {
+      padding: 15px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border-radius: 4px;
+      text-align: center;
+      cursor: move;
+      user-select: none;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+
+    .controls {
+      margin-top: 20px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 10px 20px;
+      background: #1890ff;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.3s;
+    }
+
+    button:hover {
+      background: #40a9ff;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .summary {
+      padding: 20px;
+      background: #e6f7ff;
+      border-radius: 4px;
+      margin-bottom: 30px;
+      border: 1px solid #91d5ff;
+    }
+
+    .summary h2 {
+      color: #1890ff;
+      margin-bottom: 10px;
+    }
+
+    .summary .stats {
+      display: flex;
+      gap: 30px;
+      font-size: 16px;
+    }
+
+    .summary .stats span {
+      font-weight: bold;
+    }
+
+    .pass {
+      color: #52c41a;
+    }
+
+    .fail {
+      color: #ff4d4f;
+    }
+
+    code {
+      background: #f0f0f0;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🚀 DOM Teleport 测试套件</h1>
+    
+    <div class="summary" id="summary">
+      <h2>测试结果</h2>
+      <div class="stats">
+        <div>总计: <span id="total">0</span></div>
+        <div class="pass">通过: <span id="passed">0</span></div>
+        <div class="fail">失败: <span id="failed">0</span></div>
+      </div>
+    </div>
+
+    <div id="test-results"></div>
+
+    <div class="test-section">
+      <h2>💡 交互式演示</h2>
+      <div class="demo-area">
+        <div class="demo-box" id="container-original">
+          <h4>原始容器</h4>
+          <div class="demo-element" id="movable-element">
+            可移动元素<br>
+            <small>点击下方按钮传送我！</small>
+          </div>
+        </div>
+        <div class="demo-box" id="container-a">
+          <h4>容器 A</h4>
+        </div>
+        <div class="demo-box" id="container-b">
+          <h4>容器 B</h4>
+        </div>
+      </div>
+      <div class="controls">
+        <button onclick="demo.appendToA()">追加到容器 A</button>
+        <button onclick="demo.prependToA()">插入到容器 A 开头</button>
+        <button onclick="demo.appendToB()">追加到容器 B</button>
+        <button onclick="demo.back()">放回原位</button>
+        <button onclick="demo.reset()">重置原始位置</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import DomTeleport, { teleport, TeleportPosition } from './src/index.js';
+
+    // 测试框架
+    class TestRunner {
+      constructor() {
+        this.tests = [];
+        this.results = {
+          total: 0,
+          passed: 0,
+          failed: 0
+        };
+      }
+
+      describe(name, fn) {
+        const section = { name, cases: [] };
+        this.currentSection = section;
+        fn();
+        this.tests.push(section);
+        this.currentSection = null;
+      }
+
+      it(name, fn) {
+        if (!this.currentSection) {
+          throw new Error('it() must be called inside describe()');
+        }
+        this.currentSection.cases.push({ name, fn });
+      }
+
+      expect(value) {
+        return {
+          toBe: (expected) => {
+            if (value !== expected) {
+              throw new Error(`Expected ${expected} but got ${value}`);
+            }
+          },
+          toBeInstanceOf: (expected) => {
+            if (!(value instanceof expected)) {
+              throw new Error(`Expected instance of ${expected.name} but got ${value}`);
+            }
+          },
+          toThrow: (message) => {
+            try {
+              value();
+              throw new Error(`Expected function to throw`);
+            } catch (e) {
+              if (message && !e.message.includes(message)) {
+                throw new Error(`Expected error message to include "${message}" but got "${e.message}"`);
+              }
+            }
+          },
+          toBeNull: () => {
+            if (value !== null) {
+              throw new Error(`Expected null but got ${value}`);
+            }
+          }
+        };
+      }
+
+      async run() {
+        const resultsContainer = document.getElementById('test-results');
+        resultsContainer.innerHTML = '';
+
+        for (const section of this.tests) {
+          const sectionEl = document.createElement('div');
+          sectionEl.className = 'test-section';
+          sectionEl.innerHTML = `<h2>${section.name}</h2>`;
+          resultsContainer.appendChild(sectionEl);
+
+          for (const testCase of section.cases) {
+            this.results.total++;
+            const caseEl = document.createElement('div');
+            caseEl.className = 'test-case';
+            
+            try {
+              // 清理DOM
+              document.body.querySelectorAll('.test-container').forEach(el => el.remove());
+              
+              await testCase.fn.call(this);
+              
+              this.results.passed++;
+              caseEl.classList.add('success');
+              caseEl.innerHTML = `
+                <h3>✓ ${testCase.name}</h3>
+                <div class="test-result">通过</div>
+              `;
+            } catch (e) {
+              this.results.failed++;
+              caseEl.classList.add('error');
+              caseEl.innerHTML = `
+                <h3>✗ ${testCase.name}</h3>
+                <div class="test-result" style="color: #ff4d4f;">${e.message}</div>
+              `;
+            }
+            
+            sectionEl.appendChild(caseEl);
+          }
+        }
+
+        this.updateSummary();
+      }
+
+      updateSummary() {
+        document.getElementById('total').textContent = this.results.total;
+        document.getElementById('passed').textContent = this.results.passed;
+        document.getElementById('failed').textContent = this.results.failed;
+      }
+
+      createTestElements() {
+        const container = document.createElement('div');
+        container.className = 'test-container';
+        
+        const source = document.createElement('div');
+        source.id = 'test-source';
+        source.className = 'test-source-class';
+        
+        const target = document.createElement('div');
+        target.id = 'test-target';
+        
+        container.appendChild(source);
+        container.appendChild(target);
+        document.body.appendChild(container);
+        
+        return { container, source, target };
+      }
+    }
+
+    const runner = new TestRunner();
+
+    // 测试用例
+    runner.describe('构造函数', function() {
+      this.it('应该能通过 ID 创建实例', function() {
+        const { source } = this.createTestElements();
+        const teleporter = new DomTeleport('test-source');
+        this.expect(teleporter.sourceElement).toBe(source);
+      });
+
+      this.it('应该能通过选择器创建实例', function() {
+        const { source } = this.createTestElements();
+        const teleporter = new DomTeleport('.test-source-class');
+        this.expect(teleporter.sourceElement).toBe(source);
+      });
+
+      this.it('应该能通过 DOM 元素创建实例', function() {
+        const { source } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        this.expect(teleporter.sourceElement).toBe(source);
+      });
+
+      this.it('应该在找不到元素时抛出错误', function() {
+        this.expect(() => new DomTeleport('non-existent')).toThrow('无法找到源元素');
+      });
+    });
+
+    runner.describe('appendTo 方法', function() {
+      this.it('应该能将元素追加到目标元素内部末尾', function() {
+        const { source, target } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        teleporter.appendTo(target);
+        
+        this.expect(source.parentNode).toBe(target);
+        this.expect(target.lastChild).toBe(source);
+      });
+
+      this.it('应该支持通过 ID 查找目标元素', function() {
+        const { source, target } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        teleporter.appendTo('test-target');
+        
+        this.expect(source.parentNode).toBe(target);
+      });
+    });
+
+    runner.describe('prependTo 方法', function() {
+      this.it('应该能将元素插入到目标元素内部开头', function() {
+        const { source, target } = this.createTestElements();
+        const child = document.createElement('span');
+        target.appendChild(child);
+        
+        const teleporter = new DomTeleport(source);
+        teleporter.prependTo(target);
+        
+        this.expect(target.firstChild).toBe(source);
+        this.expect(target.lastChild).toBe(child);
+      });
+    });
+
+    runner.describe('insertBefore 方法', function() {
+      this.it('应该能将元素插入到目标元素之前', function() {
+        const { source, target, container } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        teleporter.insertBefore(target);
+        
+        this.expect(source.parentNode).toBe(container);
+        this.expect(source.nextSibling).toBe(target);
+      });
+    });
+
+    runner.describe('insertAfter 方法', function() {
+      this.it('应该能将元素插入到目标元素之后', function() {
+        const { source, target, container } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        teleporter.insertAfter(target);
+        
+        this.expect(source.parentNode).toBe(container);
+        this.expect(target.nextSibling).toBe(source);
+      });
+    });
+
+    runner.describe('back 方法', function() {
+      this.it('应该能将元素放回原位', function() {
+        const { source, target, container } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        const originalNext = source.nextSibling;
+        
+        teleporter.appendTo(target);
+        this.expect(source.parentNode).toBe(target);
+        
+        teleporter.back();
+        this.expect(source.parentNode).toBe(container);
+        this.expect(source.nextSibling).toBe(originalNext);
+      });
+    });
+
+    runner.describe('resetOriginalPosition 方法', function() {
+      this.it('应该重置原始位置为当前位置', function() {
+        const { source, target } = this.createTestElements();
+        const teleporter = new DomTeleport(source);
+        
+        teleporter.appendTo(target);
+        teleporter.resetOriginalPosition();
+        
+        this.expect(teleporter.originalParent).toBe(target);
+      });
+    });
+
+    runner.describe('teleport 便捷函数', function() {
+      this.it('应该快速传送元素', function() {
+        const { source, target } = this.createTestElements();
+        const instance = teleport('test-source', 'test-target');
+        
+        this.expect(source.parentNode).toBe(target);
+        this.expect(instance).toBeInstanceOf(DomTeleport);
+      });
+
+      this.it('应该支持指定传送位置', function() {
+        const { source, target } = this.createTestElements();
+        teleport('test-source', 'test-target', TeleportPosition.PREPEND);
+        
+        this.expect(target.firstChild).toBe(source);
+      });
+    });
+
+    runner.describe('事件监听器保留', function() {
+      this.it('应该保留事件监听器', function() {
+        const { source, target } = this.createTestElements();
+        let clicked = false;
+        source.addEventListener('click', () => {
+          clicked = true;
+        });
+        
+        const teleporter = new DomTeleport(source);
+        teleporter.appendTo(target);
+        
+        source.click();
+        this.expect(clicked).toBe(true);
+      });
+    });
+
+    // 运行测试
+    runner.run();
+
+    // 交互式演示
+    window.demo = {
+      teleporter: null,
+      
+      init() {
+        this.teleporter = new DomTeleport('movable-element', { debug: true });
+      },
+      
+      appendToA() {
+        if (!this.teleporter) this.init();
+        this.teleporter.appendTo('container-a');
+      },
+      
+      prependToA() {
+        if (!this.teleporter) this.init();
+        this.teleporter.prependTo('container-a');
+      },
+      
+      appendToB() {
+        if (!this.teleporter) this.init();
+        this.teleporter.appendTo('container-b');
+      },
+      
+      back() {
+        if (!this.teleporter) this.init();
+        this.teleporter.back();
+      },
+      
+      reset() {
+        if (!this.teleporter) this.init();
+        this.teleporter.resetOriginalPosition();
+        alert('原始位置已重置为当前位置！');
+      }
+    };
+  </script>
+</body>
+</html>
